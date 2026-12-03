@@ -78,48 +78,63 @@ ggplot(
   ) +
   theme_clean
 
-### POISSON VS NEGATIVE BINOMIAL ####
+### OVERDISPERSION: OBSERVED VS EXPECTED ####
 
-compare_data <- expand.grid(
+
+set.seed(42)
+
+# Simulated overdispersed fish counts
+observed <- tibble(Count = rnbinom(1000, mu = 12, size = 3))
+
+# Fit both distributions to the observations
+fit_pois <- glm(Count ~ 1, family = poisson, data = observed)
+fit_nb <- MASS::glm.nb(Count ~ 1, data = observed)
+
+expected <- tibble(
   Count = 0:50,
-  distribution = c("Poisson", "Negative Binomial")
+  Poisson = dpois(Count, lambda = exp(coef(fit_pois)[1])),
+  `Negative Binomial` = dnbinom(Count, mu = exp(coef(fit_nb)[1]), size = fit_nb$theta)
 ) %>%
-  mutate(
-    Probability = case_when(
-      distribution == "Poisson" ~ dpois(Count, lambda = 12),
-      distribution == "Negative Binomial" ~ dnbinom(Count, mu = 12, size = 3)
-    ),
-    distribution = factor(
-      distribution,
-      levels = c("Poisson", "Negative Binomial")
-    )
+  pivot_longer(-Count, names_to = "distribution", values_to = "Probability")
+
+# Shared plot, retaining identical axes
+plot_base <- ggplot() +
+  geom_histogram(
+    data = observed,
+    aes(Count, after_stat(count / sum(count))),
+    binwidth = 1, boundary = -0.5,
+    fill = "grey75", colour = "white", alpha = 0.8
+  ) +
+  scale_colour_manual(values = c(
+    Poisson = "#477F91",
+    `Negative Binomial` = "#66BFA6"
+  )) +
+  coord_cartesian(xlim = c(0, 50), ylim = c(0, 0.15)) +
+  labs(x = "Fish count", y = "Probability", colour = NULL) +
+  theme_clean +
+  theme(
+    legend.position = "bottom",
+    legend.text = element_text(size = 12)
   )
 
-ggplot(
-  compare_data,
-  aes(
-    x = Count,
-    y = Probability,
-    colour = distribution,
-    fill = distribution
+# Figure 1: Observed counts vs Poisson expectation
+p_poisson <- plot_base +
+  geom_line(
+    data = filter(expected, distribution == "Poisson"),
+    aes(Count, Probability, colour = distribution),
+    linewidth = 1.4
   )
-) +
-  geom_area(alpha = 0.18, position = "identity") +
-  geom_line(linewidth = 1.2) +
-  geom_point(size = 1.3, alpha = 0.8) +
-  scale_colour_manual(
-    values = c("Poisson" = "#477F91", "Negative Binomial" = "#B85C38")
-  ) +
-  scale_fill_manual(
-    values = c("Poisson" = "#477F91", "Negative Binomial" = "#B85C38")
-  ) +
-  labs(
-    x = "Count",
-    y = "Probability",
-    colour = NULL,
-    fill = NULL
-  ) +
-  theme_clean
+
+# Figure 2: Same observations, adding negative binomial
+p_nb <- p_poisson +
+  geom_line(
+    data = filter(expected, distribution == "Negative Binomial"),
+    aes(Count, Probability, colour = distribution),
+    linewidth = 1.4
+  )
+
+p_poisson
+p_nb
 
 
 ### GLM FLOW DIAGRAM ####
@@ -475,29 +490,70 @@ bayes_cols <- c(
   Posterior = "#8AA6A3"
 )
 
-ggplot(bayes_df, aes(theta, density, colour = component, fill = component)) +
-  geom_area(alpha = 0.18, position = "identity") +
-  geom_line(linewidth = 1.4) +
-  scale_colour_manual(values = bayes_cols) +
-  scale_fill_manual(values = bayes_cols) +
-  annotate("text", x = -1.1, y = 0.26, label = "Prior",
-           colour = "#B39B70", size = 5, fontface = "bold") +
-  annotate("text", x = 1.55, y = 0.30, label = "Evidence",
-           colour = "#1F4E6B", size = 5, fontface = "bold") +
-  annotate("text", x = 0.55, y = 1.20, label = "Posterior",
-           colour = "#648780", size = 5, fontface = "bold") +
-  annotate(
-    "text",
-    x = -1.4, y = 1.42,
-    label = "p(theta~'|'~y) %prop% p(y~'|'~theta) %.% p(theta)",
-    parse = TRUE,
-    size = 6,
-    fontface = "bold"
-  ) + 
-  coord_cartesian(ylim = c(0, 1.55)) +
-  labs(x = expression(theta), y = "Density") +
-  theme_clean +
-  theme(legend.position = "none")
+
+
+make_bayes_plot <- function(stage = c("prior", "evidence", "posterior")) {
+  
+  stage <- match.arg(stage)
+  components <- switch(stage,
+                       prior = "Prior",
+                       evidence = c("Prior", "Evidence"),
+                       posterior = c("Prior", "Evidence", "Posterior")
+  )
+  
+  equations <- c(
+    prior = "p(theta)",
+    evidence = "p(y~'|'~theta) %.% p(theta)",
+    posterior = "p(theta~'|'~y) %prop% p(y~'|'~theta) %.% p(theta)"
+  )
+  
+  labels <- tibble(
+    component = c("Prior", "Evidence", "Posterior"),
+    theta = c(-1.1, 1.55, 0.55),
+    density = c(0.26, 0.30, 1.20),
+    label = component,
+    colour = c("#B39B70", "#1F4E6B", "#648780")
+  ) %>%
+    filter(component %in% components)
+  
+  ggplot(
+    bayes_df %>% filter(component %in% components),
+    aes(theta, density, colour = component, fill = component)
+  ) +
+    geom_area(alpha = 0.18, position = "identity") +
+    geom_line(linewidth = 1.4) +
+    geom_text(
+      data = labels,
+      aes(x = theta, y = density, label = label),
+      inherit.aes = FALSE,
+      colour = labels$colour, size = 5, fontface = "bold"
+    ) +
+    annotate(
+      "text", x = -1.4, y = 1.42,
+      label = equations[stage], parse = TRUE,
+      size = 6, fontface = "bold"
+    ) +
+    scale_colour_manual(values = bayes_cols) +
+    scale_fill_manual(values = bayes_cols) +
+    coord_cartesian(xlim = c(-3, 3), ylim = c(0, 1.55)) +
+    labs(x = expression(theta), y = "Density") +
+    theme_clean +
+    theme(legend.position = "none")
+}
+
+# Three sequential PowerPoint figures
+p_prior <- make_bayes_plot("prior")
+p_prior_evidence <- make_bayes_plot("evidence")
+p_all <- make_bayes_plot("posterior")
+
+p_prior
+p_prior_evidence
+p_all
+
+# Print them
+p_posterior
+p_post_evidence
+p_all
 
 ### BAYESIAN MCMC: SIMULATED CHAINS ####
 
