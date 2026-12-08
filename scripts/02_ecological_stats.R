@@ -1,6 +1,6 @@
 ### GLOBAL REEF | R WORKSHOP ####
 # DAY 2: ECOLOGICAL STATISTICS IN R
-# Build from a simple model to the JAE abundance model
+# Build from a simple model to the final submitted abundance model
 # Full analyses and additional examples: /references
 
 

@@ -1,7 +1,7 @@
 
 ### GLOBAL REEF | R WORKSHOP ####
 # DAY 1: INTRODUCTION TO DATA ANALYSIS IN R
-# Global Reef Marine Science Internship | January 2027
+# Global Reef Marine Science Internship - 2027
 #
 # Research question:
 # How does fish abundance vary between artificial and
@@ -58,6 +58,7 @@ dim(fish_raw)
 # Examine the dataset's structure.
 
 glimpse(fish_raw) 
+
 # OR my favourite command: 
 str(fish_raw)
 
@@ -264,7 +265,7 @@ fish_long <- fish_long %>%
     !is.na(pair),
     !Species %in% c("Eel", "Ray")
   ) %>%
-  mutate(
+  mutate( # correct the data types 
     Site = factor(Site),
     Type = factor(Type, levels = reef_type_levels),
     Classification = factor(Classification),
